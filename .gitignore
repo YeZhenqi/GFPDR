@@ -3,3 +3,5 @@ corpus/
 checkpoints/
 roberta-base-adapt/
 *.pdf
+graph_file/
+graphs.tar.gz
