@@ -17,7 +17,6 @@ import string
 from fvcore.nn import FlopCountAnalysis
 
 
-
 class EAGAT(nn.Module):
     def __init__(self, heads, encoder_model_path="./bert-base-uncased", layers=2, model=None):
         super(EAGAT, self).__init__()
@@ -43,10 +42,9 @@ class EAGAT(nn.Module):
                 edge_texts: Union[List[str], List[List[str]]], 
                 edge_index: torch.Tensor):
         """
-        TODO: 修改
-        node_texts (Union[List[str], List[List[str]]] N_NODE / B * NODE_PER_GRAPH): e.g. ["start", "check condition", "execute step", "end"]  每个图的节点数不需要一样
-        edge_texts (Union[List[str], List[List[str]]] N_EDGE / B * EDGE_PER_GRAPH): e.g. ["if condition met", "if not met", "proceed to next"]  每个图的边数不需要一样
-        edge_index (torch.Tensor[2 * N_EDGE]): dim0: src_node; dim1: dst_node   和edge_texts一一对应 
+        node_texts (Union[List[str], List[List[str]]] N_NODE / B * NODE_PER_GRAPH): e.g. ["start", "check condition", "execute step", "end"]. The number of nodes per graph can differ across graphs.
+        edge_texts (Union[List[str], List[List[str]]] N_EDGE / B * EDGE_PER_GRAPH): e.g. ["if condition met", "if not met", "proceed to next"]. The number of edges per graph can differ across graphs.
+        edge_index (torch.Tensor[2 * N_EDGE]): dim0: src_node; dim1: dst_node. One-to-one correspondence with edge_texts.
         """
         # TOTAL_NODE = B * NODE_PER_GRAPH
         # TOTAL_EDGE = B * EDGE_PER_GRAPH
@@ -64,14 +62,14 @@ class EAGAT(nn.Module):
                 inputs = self.tokenizer(ts, return_tensors="pt", padding=True, truncation=True, max_length=64)
                 inputs = inputs.to(self.bert.device)
                 outputs = self.bert(**inputs)
-                cls_emb = outputs.last_hidden_state[:, 0, :]  # 提取 CLS token
+                cls_emb = outputs.last_hidden_state[:, 0, :]  # extract CLS token
                 cls_embedding.append(cls_emb)
             cls_embedding = torch.cat(cls_embedding, dim=0)
         else:
             inputs = self.tokenizer(texts, return_tensors="pt", padding=True, truncation=True, max_length=64)
             inputs = inputs.to(self.bert.device)
             outputs = self.bert(**inputs)
-            cls_embedding = outputs.last_hidden_state[:, 0, :]  # 提取 CLS token
+            cls_embedding = outputs.last_hidden_state[:, 0, :]  # extract CLS token
         return cls_embedding
     
 
@@ -104,7 +102,7 @@ class GFPDR(nn.Module):
             self.config = BertConfig.from_pretrained(retriever_backbone_path)
         
         self.tokenizer: BertTokenizer = self.init_tokenizer(retriever_backbone_path)
-        self.qformer, self.query_tokens = self.init_Qformer(num_query_tokens, self.config.hidden_size, retriever_backbone_path, cross_attention_freq)
+        self.qformer, self.doc_prompt_tokens = self.init_Qformer(num_query_tokens, self.config.hidden_size, retriever_backbone_path, cross_attention_freq)
         self.qformer.resize_token_embeddings(len(self.tokenizer))
         state_dict = self.qformer.state_dict()
         for name, param in self.qformer.named_parameters():
@@ -136,8 +134,7 @@ class GFPDR(nn.Module):
         
     def forward_inference(self, samples: Data):
         """
-        进行检索时的forward, query=samples.query 文本查询
-        query_tokens: Qformer中加入的query tokens
+        Forward for retrieval. `query` is textual; learned `doc_prompt_tokens` are inserted in Q-Former for document encoding.
         """
         if len(samples) == 3:
             query, graph_info, perturbation_graph_info = samples
@@ -156,7 +153,7 @@ class GFPDR(nn.Module):
         gnn_pad_embeds = torch.zeros(bs, max_node_num, gnn_embeds.shape[-1], dtype=gnn_embeds.dtype).to(gnn_embeds.device)  # bs * max_node_num * HIDDEN
         gnn_atts = torch.zeros(bs, max_node_num, dtype=torch.long).to(gnn_embeds.device)  # bs * max_node_num
         
-        # 拓展gnn_embeds
+        # Expand gnn_embeds
         ptr = 0
         for i in range(bs):
             j = graph_node_num[i]
@@ -165,8 +162,8 @@ class GFPDR(nn.Module):
             ptr += j
         gnn_embeds = gnn_pad_embeds
         
-        query_tokens = self.query_tokens.expand(gnn_embeds.shape[0], -1, -1)
-        query_mask = torch.ones(query_tokens.shape[:-1], dtype=torch.long).to(gnn_embeds.device)
+        doc_prompt_tokens = self.doc_prompt_tokens.expand(gnn_embeds.shape[0], -1, -1)
+        doc_prompt_mask = torch.ones(doc_prompt_tokens.shape[:-1], dtype=torch.long).to(gnn_embeds.device)
 
         doc_tokens = self.tokenizer(
             doc,
@@ -176,17 +173,17 @@ class GFPDR(nn.Module):
             add_special_tokens=False,
             return_tensors="pt",
         ).to(self.device)
-        doc_attention_mask = torch.cat([query_mask, doc_tokens.attention_mask], dim=-1)
+        doc_attention_mask = torch.cat([doc_prompt_mask, doc_tokens.attention_mask], dim=-1)
         doc_output = self.qformer.bert(
             doc_tokens.input_ids,
-            query_embeds=query_tokens,
+            query_embeds=doc_prompt_tokens,
             attention_mask=doc_attention_mask,
             encoder_hidden_states=gnn_embeds,
             encoder_attention_mask=gnn_atts,
             return_dict=True,
         )
         
-        q_tokens = self.tokenizer(
+        query_tokens = self.tokenizer(
             query,
             padding="max_length",
             truncation=True,
@@ -194,49 +191,38 @@ class GFPDR(nn.Module):
             add_special_tokens=False,
             return_tensors="pt",  
         ).to(self.device)
-        q_output = self.query_encoder.bert(
-            q_tokens.input_ids,
-            attention_mask=q_tokens.attention_mask,
+        query_token = self.query_encoder.bert(
+            query_tokens.input_ids,
+            attention_mask=query_tokens.attention_mask,
             return_dict=True,
         )
         
-        q_embeds = q_output.last_hidden_state.contiguous()  # B_QUERY * L * OH
-        q_mask = torch.tensor(self.mask(q_tokens.input_ids, skiplist=[]), device=self.device).unsqueeze(2).float()
-        q_embeds = q_embeds * q_mask
-        q_embeds = torch.nn.functional.normalize(q_embeds, p=2, dim=2)
+        query_token_embeddings = query_token.last_hidden_state.contiguous()  # B_QUERY * L * OH
+        query_token_mask = torch.tensor(self.mask(query_tokens.input_ids, skiplist=[]), device=self.device).unsqueeze(2).float()
+        query_token_embeddings = query_token_embeddings * query_token_mask
+        query_token_embeddings = torch.nn.functional.normalize(query_token_embeddings, p=2, dim=2)
         
-        qformer_query_embeds = doc_output.last_hidden_state.contiguous()  # B_DOC * QLEN * OH
-        qformer_mask = torch.tensor(self.mask(doc_tokens.input_ids, skiplist=self.skiplist), device=self.device).unsqueeze(2).float()
-        qformer_mask = torch.cat([query_mask.unsqueeze(2).float(), qformer_mask], dim=1)
-        qformer_query_embeds = qformer_query_embeds * qformer_mask
-        qformer_query_embeds = F.normalize(qformer_query_embeds, p=2, dim=-1)
-        qformer_mask = qformer_mask.bool()
+        doc_token_embeddings = doc_output.last_hidden_state.contiguous()  # B_DOC * (PROMPT+DOC_LEN) * OH
+        doc_token_mask = torch.tensor(self.mask(doc_tokens.input_ids, skiplist=self.skiplist), device=self.device).unsqueeze(2).float()
+        doc_token_mask = torch.cat([doc_prompt_mask.unsqueeze(2).float(), doc_token_mask], dim=1)
+        doc_token_embeddings = doc_token_embeddings * doc_token_mask
+        doc_token_embeddings = F.normalize(doc_token_embeddings, p=2, dim=-1)
+        doc_token_mask = doc_token_mask.bool()
         
-        DOC_PER_QUERY = qformer_query_embeds.shape[0] // q_embeds.shape[0]
-        query_duplicated = q_embeds.repeat_interleave(DOC_PER_QUERY, dim=0).contiguous()
+        DOC_PER_QUERY = doc_token_embeddings.shape[0] // query_token_embeddings.shape[0]
+        duplicated_query_token_embeddings = query_token_embeddings.repeat_interleave(DOC_PER_QUERY, dim=0).contiguous()
         
-        scores = qformer_query_embeds @ query_duplicated.to(dtype=qformer_query_embeds.dtype).permute(0, 2, 1)
-        scores = colbert_score_reduce(scores, qformer_mask)
+        scores = doc_token_embeddings @ duplicated_query_token_embeddings.to(dtype=doc_token_embeddings.dtype).permute(0, 2, 1)
+        scores = colbert_score_reduce(scores, doc_token_mask)
         scores = scores.view(-1, DOC_PER_QUERY)
         labels = torch.zeros(scores.shape[0], dtype=torch.long, device=self.device)
         loss = nn.CrossEntropyLoss()(scores, labels)
         
-        # cal flops
-        # from copy import deepcopy
-        # flops = FlopCountAnalysis(self.query_flops, (query, qformer_query_embeds, qformer_mask))
-        # self.flops += flops.total()
-        # # q_tokens_copy = deepcopy(q_tokens)
-        # # self.query_flops(query, qformer_query_embeds, qformer_mask)
-        # # self.flops = self.prof.get_total_flops()
-        # print(f"get_flops: {self.flops}")
-        # tflops = self.flops / 1e12
-        # print(f"FLOPs: {tflops:.3f} TFLOPs")
-        
         # ib_loss
-        all_qformer_query_embeds = concat_all_gather(qformer_query_embeds)  # (N_DOC) * QLEN * HIDDEN
-        all_qformer_mask = concat_all_gather(qformer_mask)
-        all_query_embeds = concat_all_gather(q_embeds)
-        ib_loss = self.compute_ib_loss(all_query_embeds, all_qformer_query_embeds, all_qformer_mask, DOC_PER_QUERY)
+        all_doc_token_embeddings = concat_all_gather(doc_token_embeddings)  # (N_DOC) * QLEN * HIDDEN
+        all_doc_token_mask = concat_all_gather(doc_token_mask)
+        all_query_token_embeddings = concat_all_gather(query_token_embeddings)
+        ib_loss = self.compute_ib_loss(all_query_token_embeddings, all_doc_token_embeddings, all_doc_token_mask, DOC_PER_QUERY)
         
         # loss = loss + ib_loss
         batch_score_all = concat_all_gather(scores)
@@ -260,7 +246,7 @@ class GFPDR(nn.Module):
         # )
         
         ###### Graph-Doc Match Loss ######
-        QUERY_TOKENS_LEN = query_mask.shape[-1]
+        DOC_PROMPT_TOKENS_LEN = doc_prompt_mask.shape[-1]
         if self.use_perturbation:
             perturbation_graph_info = perturbation_graph_info.to(self.device)
             perturbation_graph_node_num = perturbation_graph_info.graph_node_num
@@ -270,7 +256,7 @@ class GFPDR(nn.Module):
             perturbation_gnn_pad_embeds = torch.zeros(bs, perturbation_max_node_num, perturbation_gnn_embeds.shape[-1], dtype=gnn_embeds.dtype).to(gnn_embeds.device)  # bs * max_node_num * HIDDEN
             perturbation_gnn_atts = torch.zeros(bs, perturbation_max_node_num, dtype=torch.long).to(gnn_embeds.device)  # bs * max_node_num
         
-            # 拓展gnn_embeds
+            # Expand gnn_embeds
             ptr = 0
             for i in range(bs):
                 j = perturbation_graph_node_num[i]
@@ -288,17 +274,17 @@ class GFPDR(nn.Module):
             
         shuffle_doc_output = self.qformer.bert(
             doc_tokens.input_ids,
-            query_embeds=query_tokens,
+            query_embeds=doc_prompt_tokens,
             attention_mask=doc_attention_mask,
             encoder_hidden_states=shuffle_gnn_embesds,
             encoder_attention_mask=shuffle_gnn_atts,
             return_dict=True,
         )
-        match_query_embeds = doc_output.last_hidden_state[:, :QUERY_TOKENS_LEN].contiguous()  # B QLEN H
-        shuffle_query_embeds = shuffle_doc_output.last_hidden_state[:, :QUERY_TOKENS_LEN].contiguous()  # B QLEN H
-        gdm_embeds = torch.cat([match_query_embeds, shuffle_query_embeds], dim=0)  # 2B QLEN H
-        gdm_embeds = self.cls_head(gdm_embeds)  # 2B QLEN 2
-        gdm_logits = gdm_embeds.mean(dim=1).squeeze()
+        match_prompt_token_embeddings = doc_output.last_hidden_state[:, :DOC_PROMPT_TOKENS_LEN].contiguous()  # B QLEN H
+        shuffle_prompt_token_embeddings = shuffle_doc_output.last_hidden_state[:, :DOC_PROMPT_TOKENS_LEN].contiguous()  # B QLEN H
+        gdm_embeddings = torch.cat([match_prompt_token_embeddings, shuffle_prompt_token_embeddings], dim=0)  # 2B QLEN H
+        gdm_embeddings = self.cls_head(gdm_embeddings)  # 2B QLEN 2
+        gdm_logits = gdm_embeddings.mean(dim=1).squeeze()
         gdm_labels = torch.cat([torch.ones(bs, dtype=torch.long), torch.zeros(bs, dtype=torch.long)], dim=0).to(self.device)
         gdm_loss = F.cross_entropy(gdm_logits, gdm_labels)
         

@@ -37,9 +37,8 @@ CUDA_VISIBLE_DEVICES=${GPU_GROUPS} torchrun --nproc_per_node=2 --master_port 295
     --perturbation_rate 0.3 \
     --seed 123 \
     --use_gdm true \
-    # --use_perturbation true \
+    --use_perturbation true \
     # --debug true \
-    # --freeze_gnn true \
     # --use_wandb true \
 
 CUDA_VISIBLE_DEVICES=${FIRST_GPU} python train/eval_gfpdr.py --path "${CKPT_SAVE_PATH}/${MODEL_NAME}"

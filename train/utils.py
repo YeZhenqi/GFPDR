@@ -1,12 +1,13 @@
 import torch
 import re
 import traceback
-from typing import Dict
+from typing import Dict, List
 import json
 import os
 from nltk import sent_tokenize
 from tqdm import tqdm
 from robust_utils import perturb_graph_by_rate
+import numpy as np
 
 
 def extract_graph_format(graph_path, max_node_num):
@@ -25,7 +26,7 @@ def extract_graph_format(graph_path, max_node_num):
                 node_label = node_match.group(2)
                 nodes[node_id] = node_label
 
-            # 匹配边
+            # Match edges
             edge_match = re.match(r'\s*(\w+)\s*->\s*(\w+)\s*(\[label="?(.*?)"?\])?', line)
             if edge_match:
                 source = edge_match.group(1)
@@ -34,15 +35,15 @@ def extract_graph_format(graph_path, max_node_num):
                 edges.append((source, target))
                 edge_labels[(source, target)] = edge_label
         
-        # 构建 node_texts
+        # Build node_texts
         node_texts = list(nodes.values())
         if max_node_num != -1 and (len(node_texts) > max_node_num or len(node_texts) == 0):
             return None
 
-        # 构建 edge_texts
+        # Build edge_texts
         edge_texts = [edge_labels.get((source, target), "") for source, target in edges]
 
-        # 构建 edge_index
+        # Build edge_index
         edge_index = []
         for source, target in edges:
             source_idx = list(nodes.keys()).index(source)
@@ -115,7 +116,7 @@ class DocGraphPairs():
     
     def get_sub_queries(self, query_path):
         """
-        输入训练集/测试集的查询路径，获取这部分查询的query2dockey
+        Given the train/test query file path, return query2dockey subset for these queries.
         """
         data = json.load(open(query_path, encoding="utf-8"))
         result = []
@@ -150,9 +151,9 @@ class DocGraphPairs():
     
     def _get_doc(self, key):
         """
-        获得文档字符串，人工添加[CLS]、[SEP]
+        Get the document string. Manually concatenated; key is `title-method`.
         Args:
-            key: title和method拼接在一起
+            key: concatenation of title and method
         """
         doc = self.corpus[key]
         title, method, summary, steps = doc["title"], doc["method"], doc["summary"], doc["steps"]
@@ -171,7 +172,7 @@ class DocGraphPairs():
 
                 
         if total_length > 512:
-            # 每个step删除n个句子直到总token长度小于512
+            # Remove n sentences from each step until total token length < 512
             steps_sents_tokens, remove_n = iterative_remove_sents(steps_sents_tokens, total_length)
             self.remove_n += remove_n
             self.n_count += 1
@@ -211,9 +212,9 @@ class DocGraphPairs():
 
     def _get_query(self, item):
         """
-        获得查询字符串，人工添加[CLS]、[SEP]
+        Get the query string.
         Args:
-            item: 数据集中的单个样本
+            item: a single sample from the dataset
         """
         question, operations = item["question"], item["rewrite"]
         query_str = f"{question} {operations}"
@@ -278,7 +279,7 @@ class DocGraphPairsRobust():
     
     def get_sub_queries(self, query_path):
         """
-        输入训练集/测试集的查询路径，获取这部分查询的query2dockey
+        Given the train/test query file path, return query2dockey subset for these queries.
         """
         data = json.load(open(query_path, encoding="utf-8"))
         result = []
@@ -306,9 +307,9 @@ class DocGraphPairsRobust():
     
     def _get_doc(self, key):
         """
-        获得文档字符串，人工添加[CLS]、[SEP]
+        Get the document string. Manually concatenated; key is `title-method`.
         Args:
-            key: title和method拼接在一起
+            key: concatenation of title and method
         """
         doc = self.corpus[key]
         title, method, summary, steps = doc["title"], doc["method"], doc["summary"], doc["steps"]
@@ -327,7 +328,7 @@ class DocGraphPairsRobust():
 
                 
         if total_length > 512:
-            # 每个step删除n个句子直到总token长度小于512
+            # Remove n sentences from each step until total token length < 512
             steps_sents_tokens, remove_n = iterative_remove_sents(steps_sents_tokens, total_length)
             self.remove_n += remove_n
             self.n_count += 1
@@ -364,9 +365,9 @@ class DocGraphPairsRobust():
 
     def _get_query(self, item):
         """
-        获得查询字符串，人工添加[CLS]、[SEP]
+        Get the query string.
         Args:
-            item: 数据集中的单个样本
+            item: a single sample from the dataset
         """
         question, operations = item["question"], item["rewrite"]
         query_str = f"{question} {operations}"
@@ -460,10 +461,10 @@ def get_rank(score: torch.Tensor):
 
 def cal_hits(positive_rank: torch.Tensor, milestones: List[int]) -> np.ndarray:
     """
-    计算hit@n
+    Compute hit@n.
     Args:
-        positive_rank: 正例的排名  shape: B_Q
-        milestones: 要计算的hit@n的n值列表
+        positive_rank: rank of the positive example, shape: B_Q
+        milestones: list of n values for hit@n
     """
     result = np.zeros(len(milestones))
     for i, milestone in enumerate(milestones):
@@ -492,7 +493,7 @@ def cal_ndcg(rank_result: torch.Tensor, n=5):
 
 def get_corpus(corpus_path: str):
     """
-    获取文档语料库
+    Load and build the document corpus dictionary.
     """
     corpus = json.load(open(corpus_path, encoding="utf-8"))
     result = {}

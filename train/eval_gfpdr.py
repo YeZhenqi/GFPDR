@@ -17,6 +17,10 @@ from train.utils import *
 from typing import Tuple
 import torch.profiler
 
+# import debugpy
+# print("Waiting for debug...")
+# debugpy.listen(('127.0.0.1', 5678)); debugpy.wait_for_client()
+
 class Args:
     def __init__(self, **entries):
         self.__dict__.update(entries)
@@ -115,15 +119,12 @@ used_params = set()
 
 
 if __name__ == "__main__":
-    import debugpy
-    # print("Waiting for debug...")
-    # debugpy.listen(('127.0.0.1', 5678)); debugpy.wait_for_client()
     from argparse import ArgumentParser
     parser = ArgumentParser()
     parser.add_argument("--path", type=str, required=False, default="")
     args = parser.parse_args()
     if args.path != "":
-        # 找到这个path，真实的folder名可能多一个时间戳
+        # Locate the path; the actual folder name may contain a timestamp suffix
         if os.path.exists(args.path):
             args.path = args.path
         else:
@@ -136,7 +137,7 @@ if __name__ == "__main__":
         paths = [args.path]
     else:
         paths = [
-            "checkpoints_emnlp/Graphtriever_ss_check_shared_encoder_roberta_perturbation0.3_fixed_32_05-10-16-03",
+            "checkpoints/your_checkpoint_path",
         ]
     record = {}
     for i, path in enumerate(tqdm(paths)):
@@ -163,10 +164,7 @@ if __name__ == "__main__":
         
         load_checkpoint = None
         args.device = "cuda:0"
-        if "retriever_backbone_path" in dir(args):
-            retriever_backbone_path = args.retriever_backbone_path
-        else:
-            retriever_backbone_path = "colbertv2-base"
+        retriever_backbone_path = args.retriever_backbone_path
         model = GFPDR(
             args.heads, 
             num_query_tokens=args.num_query_tokens,

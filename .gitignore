@@ -2,3 +2,4 @@ dataset/
 corpus/
 checkpoints/
 roberta-base-adapt/
+*.pdf

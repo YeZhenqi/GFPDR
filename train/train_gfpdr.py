@@ -39,7 +39,7 @@ class RetrievalDataset(Dataset):
     def __init__(self, doc_graph_pairs, query2dockey, dockey2pairsindex, neg_per_query, use_perturbation=False) -> None:
         """
         Args:
-        query2dockey中的doc key一定存在图结构
+        The doc key in query2dockey is guaranteed to have a corresponding graph structure.
         """
         super().__init__()
         self.doc_graph_pairs = doc_graph_pairs
@@ -285,7 +285,6 @@ def main():
     parser.add_argument("--embed_dim", default=256, type=int)
     parser.add_argument("--max_node_num", default=45, type=int)
     parser.add_argument("--gnn_layers", default=2, type=int)
-    parser.add_argument("--freeze_gnn", default=False, type=bool)
     parser.add_argument("--max_txt_len", default=400, type=int)
     
     parser.add_argument("--use_amp", default=False, type=bool)
@@ -315,7 +314,7 @@ def main():
         args.checkpoint_save_path = os.path.join(args.checkpoint_save_path, f"{args.model_name}_{format_time}")
         os.makedirs(args.checkpoint_save_path, exist_ok=True)
         
-        # 保存args
+        # Save args
         args_dict = vars(args)
         with open(os.path.join(args.checkpoint_save_path, "args.json"), 'w') as f:
             json.dump(args_dict, f, indent=2)
@@ -342,14 +341,7 @@ def main():
             load_checkpoint = torch.load(args.checkpoint_file)
         else:
             print("No first stage model weights load....")
-            
-    print(f"args.freeze_gnn: {args.freeze_gnn}")
-    if args.freeze_gnn:
-        for name, param in model.named_parameters():
-            if name.startswith("gnn"):
-                param.requires_grad = False
-    else:
-        print("Do not freeze gnn")
+
     model = model.to(args.device)
     model = torch.nn.parallel.DistributedDataParallel(model, find_unused_parameters=True)
     

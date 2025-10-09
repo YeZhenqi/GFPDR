@@ -14,53 +14,8 @@ def colbert_score_reduce(scores_padded: torch.Tensor, D_mask):
     D_padding = ~D_mask.view(scores_padded.size(0), scores_padded.size(1)).bool()
     scores_padded[D_padding] = -9999
     scores = scores_padded.max(1).values
-    
-    # all_rank, gt_rank = [], []
-    # s = scores_padded.transpose(1, 2)
-    # for i in range(scores.shape[0]):
-    #     zero_count = (scores[i] == 0).sum().item()
-    #     si = s[i, :-zero_count]
-                
-    #     indices = torch.argsort(si, dim=-1, descending=True)
-    #     rank = torch.argsort(indices, dim=-1)
-    #     global_tokens_ranks = rank[:, :33]
-    #     # valid_len = si.shape[0]
-    #     len = rank.shape[1]
-    #     global_tokens_ranks = global_tokens_ranks.float() / len
-    #     global_tokens_ranks = torch.mean(global_tokens_ranks, dim=0)
-    #     global_tokens_ranks = 1 - global_tokens_ranks
-    #     # print(global_tokens_ranks)
-    #     if i == 0:
-    #         gt_rank.append(global_tokens_ranks)
-    #     all_rank.append(global_tokens_ranks)
-    # import pickle, os
-    # if os.path.exists("global_tokens_rank.pkl"):
-    #     data = pickle.load(open("global_tokens_rank.pkl", "rb"))
-    #     data["all_rank"] += [rank.tolist() for rank in all_rank]
-    #     data["gt_rank"] += [rank.tolist() for rank in gt_rank]
-    # else:
-    #     data = {}
-    #     data["all_rank"] = [rank.tolist() for rank in all_rank]
-    #     data["gt_rank"] = [rank.tolist() for rank in gt_rank]
-    # pickle.dump(data, open("global_tokens_rank.pkl", "wb"))
-
-        
-    return scores.sum(-1)
-
-
-def colbert_score_reduce_v1(scores_padded, D_mask: torch.Tensor):
-    """
-    score形状: B QLEN 1
-    即query用cls来表示, 此时求score的mean
-    """
-    D_padding = ~D_mask.view(scores_padded.size(0), scores_padded.size(1)).bool()
-    scores_padded[D_padding] = 0
-    # D_valid = D_mask.sum(1)  # B 1
-    scores = scores_padded.sum(1)
-    # scores = scores / D_valid
 
     return scores.sum(-1)
-    # return scores
 
 
 def flatten(L):
@@ -79,11 +34,11 @@ def shuffle(tensors):
     N, D = tensors[0].shape[:2]
     shuffled_tensors = [tensor.clone() for tensor in tensors]
     for i in range(N):
-        # 当前行
+        # Current row
         while True:
-            # 随机生成一个打乱索引
+            # Randomly generate a permutation index
             perm = torch.randperm(D)
-            # 检查是否有固定点
+            # Ensure there is no fixed point (no element stays in its original position)
             if not torch.any(perm == torch.arange(D)):
                 for j, tensor in enumerate(shuffled_tensors):
                     shuffled_tensors[j][i] = tensors[j][i][perm]
@@ -334,11 +289,3 @@ def get_extended_attention_mask(
     extended_attention_mask = (1.0 - extended_attention_mask) * -10000.0
     return extended_attention_mask
 
-
-if __name__ == "__main__":
-    import debugpy
-    print("Waiting for debug...")
-    debugpy.listen(('127.0.0.1', 5678)); debugpy.wait_for_client()
-    docs = ["I initiated the sequence by pressing the button closer to the Home button on my iPod Touch, pausing momentarily before proceeding with the next step. Following this brief hiatus, I pressed the button that is located further away from Home button on my iPod Touch. Then I repeated the above two steps, repeatedly pressing the two buttons in turn, and finally the volume remained the same as before.", "I initiated the sequence by pressing the button closer to the Home button on my iPod Touch, pausing momentarily before proceeding with the next step. Following this brief hiatus, I pressed the button that is located further away from Home button on my iPod Touch."]
-    tokenizer = BertTokenizer.from_pretrained("./bge-base-en/")
-    split_sents(docs, tokenizer, 40)

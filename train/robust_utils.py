@@ -7,12 +7,12 @@ from copy import deepcopy
 
 def add_random_edges(edge_index, edge_texts, num_nodes, addition_rate):
     """
-    根据添加边的扰动率添加边
-    :param edge_index: 当前的边索引
-    :param edge_texts: 当前的边文本
-    :param num_nodes: 节点总数
-    :param addition_rate: 添加边的扰动率
-    :return: 更新后的边索引和边文本
+    Add edges according to the perturbation rate for edge additions.
+    :param edge_index: current edge indices
+    :param edge_texts: current edge texts
+    :param num_nodes: total number of nodes
+    :param addition_rate: perturbation rate for adding edges
+    :return: updated edge indices and edge texts
     """
     existing_edges = set(tuple(edge) for edge in edge_index)
     num_additions = int(len(edge_index) * addition_rate)
@@ -24,47 +24,47 @@ def add_random_edges(edge_index, edge_texts, num_nodes, addition_rate):
             source = random.randint(0, num_nodes - 1)
             target = random.randint(0, num_nodes - 1)
         edge_index.append([source, target])
-        edge_texts.append("")  # 添加边时，边文本为空字符串
+        edge_texts.append("")  # edge text is empty when adding an edge
         existing_edges.add((source, target))
 
     return edge_index, edge_texts
 
 
 def find_parent(parent, x):
-    """查找节点的根父节点，使用路径压缩优化"""
+    """Find the root parent of a node with path compression."""
     if parent[x] != x:
         parent[x] = find_parent(parent, parent[x])
     return parent[x]
 
 
 def merge_nodes(node_texts, edge_index, edge_texts, merge_rate):
-    """合并节点，根据合并率随机合并节点，并调整边索引和边文本"""
+    """Merge nodes at random according to the merge rate and update edges and texts."""
     num_nodes = len(node_texts)
     if num_nodes < 2 or merge_rate <= 0:
         return node_texts, edge_index, edge_texts
     
-    # 计算需要合并的次数
+    # Calculate the number of merges
     num_merges = int(num_nodes * merge_rate)
     if num_merges <= 0:
         return node_texts, edge_index, edge_texts
     
-    # 初始化父节点数组和合并后的文本
+    # Initialize parent array and merged texts
     parent = list(range(num_nodes))
     merged_texts = [text for text in node_texts]
     
-    # 随机合并根节点
+    # Randomly merge root nodes
     for _ in range(num_merges):
-        # 找到所有当前的根节点
+        # Find all current root nodes
         roots = [i for i in range(num_nodes) if find_parent(parent, i) == i]
         if len(roots) < 2:
-            break  # 无法继续合并
+            break  # cannot merge further
         
         u, v = random.sample(roots, 2)
-        # 合并v的根节点到u的根节点
+        # Merge v's root into u's root
         parent[v] = u
         merged_texts[u] += ", " + merged_texts[v]
     
-    # 收集所有剩余的根节点
+    # Collect all remaining root nodes
     remaining_roots = []
     root_set = set()
     for i in range(num_nodes):
@@ -72,27 +72,27 @@ def merge_nodes(node_texts, edge_index, edge_texts, merge_rate):
         if root == i:
             root_set.add(i)
     remaining_roots = list(root_set)
-    remaining_roots.sort()  # 保证顺序一致性
+    remaining_roots.sort()  # ensure consistent order
     
-    # 创建旧节点到新节点的映射
+    # Create mapping from old to new node ids
     old_to_new = {old: new for new, old in enumerate(remaining_roots)}
     new_node_texts = [merged_texts[root] for root in remaining_roots]
     new_num_nodes = len(new_node_texts)
     
-    # 处理边，更新源和目标，并收集边文本
+    # Process edges: update sources/targets and collect edge texts
     edge_dict = defaultdict(list)
     for (s, t), text in zip(edge_index, edge_texts):
         root_s = find_parent(parent, s)
         root_t = find_parent(parent, t)
         if root_s == root_t:
-            continue  # 忽略自环边
+            continue  # ignore self-loops
         if root_s not in old_to_new or root_t not in old_to_new:
-            continue  # 理论上不会发生，确保鲁棒性
+            continue  # should not happen; for robustness
         new_s = old_to_new[root_s]
         new_t = old_to_new[root_t]
         edge_dict[(new_s, new_t)].append(text.strip())
     
-    # 构建新的边索引和边文本
+    # Build new edge indices and texts
     new_edge_index = []
     new_edge_texts = []
     for (s, t) in edge_dict:
@@ -105,13 +105,13 @@ def merge_nodes(node_texts, edge_index, edge_texts, merge_rate):
 
 def perturb_graph_by_rate(graph_info, perturbation_rate, addition_rate=0.5, merge_rate=0.5):
     """
-    根据扰动率对图进行扰动
-    :param graph_path: 图文件路径
-    :param max_node_num: 最大节点数限制
-    :param perturbation_rate: 总扰动率
-    :param addition_rate: 添加边的扰动率占总扰动率的比例
-    :param merge_rate: 合并节点的扰动率占总扰动率的比例
-    :return: 扰动后的图结构 (node_texts, edge_texts, edge_index) 或 None
+    Apply perturbations to the graph according to the provided rates.
+    :param graph_path: path to the graph file
+    :param max_node_num: maximum number of nodes constraint
+    :param perturbation_rate: overall perturbation rate
+    :param addition_rate: fraction of perturbation rate for adding edges
+    :param merge_rate: fraction of perturbation rate for merging nodes
+    :return: perturbed graph (node_texts, edge_texts, edge_index) or None
     """
     if graph_info is None:
         return None
