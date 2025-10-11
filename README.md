@@ -41,24 +41,26 @@ In our experiment settings, each method is seen as a procedural document which w
 `procedural_graphs/` is the folder that store procedural graphs of the procedural document. It contains a json file `key2safe_key.json` and text file of procedural graphs. `key2safe_key.json` is the mapping of procedural document identifier (i.e. `{title}-{method}`) to its corresponding graph filename. Graph text files are stored in the format of Diagraph of [Graphviz](https://graphviz.org/) library.  
 
 ## Model Checkpoints
+1. Download Roberta-base checkpoints from [Roberta-base-adapt](https://huggingface.co/yzq777/Roberta-base-adapt)
 1. GFPDR checkpoints download: [GFPDR](https://huggingface.co/yzq777/GFPDR)
 2. Checkpoints for other experiments can be found in []()
 
 ## Environment Setup
-Build up the conda environment:.
+Build up the conda environment (python==3.10, torch==2.2.2):
 ```
 conda env create gfpdr python=3.10
+pip install torch==2.2.2 torchvision==0.17.2 torchaudio==2.2.2 --index-url https://download.pytorch.org/whl/cuxxx (xxx is your cuda version)
 pip install -r requirement.txt
 ```
 
 ## Evaluation
 Run scripts:
 ```
-bash 
+bash bash/eval_gfpdr.sh
 ```
 
 ### Training
 Run scripts:
 ```
-bash 
+bash bash/train_gfpdr.sh
 ```
