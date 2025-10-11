@@ -65,12 +65,12 @@ class DocGraphPairs():
             negative_per_item: 每个查询采样的负样本数
         """
         super().__init__()
-        from transformers import BertTokenizer
+        from transformers import RobertaTokenizer
         self.perturbation_rate = perturbation_rate
         
-        self.doc_cache = json.load(open("mix_query/doc_cache.json", encoding="utf-8"))
+        self.doc_cache = json.load(open("dataset/doc_cache.json", encoding="utf-8"))
         self.remove_n, self.n_count = 0, 0
-        self.tokenizer: BertTokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
+        self.tokenizer: RobertaTokenizer = RobertaTokenizer.from_pretrained("./roberta-base-adapt")
         self.max_node_num = max_node_num
         self.dataset = json.load(open(queries_path, encoding="utf-8"))
         self.corpus = corpus

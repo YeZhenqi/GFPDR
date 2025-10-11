@@ -144,8 +144,8 @@ if __name__ == "__main__":
         args = json.load(open(os.path.join(path, "args.json")))
         args = Args(**args)
         corpus = get_corpus(args.corpus_path)
-        args.dataset_path = "mix_query/query_50neg.json"
-        args.testset_path = "mix_query/query_50neg.test.json"
+        args.dataset_path = "dataset/query_50neg.json"
+        args.testset_path = "dataset/query_50neg.test.json"
         DGP = DocGraphPairs(
             args.dataset_path,
             corpus,

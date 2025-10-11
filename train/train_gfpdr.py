@@ -339,8 +339,6 @@ def main():
         if args.checkpoint_file: 
             model.from_pretrain(args.checkpoint_file)
             load_checkpoint = torch.load(args.checkpoint_file)
-        else:
-            print("No first stage model weights load....")
 
     model = model.to(args.device)
     model = torch.nn.parallel.DistributedDataParallel(model, find_unused_parameters=True)
@@ -386,7 +384,7 @@ def main():
     test_dataloader = DataLoader(testset, batch_size=args.eval_batch_size_per_gpu, sampler=test_sampler)
 
 
-    train(model, train_dataloader, test_dataloader, args, test_dataloader, load_checkpoint)
+    train(model, train_dataloader, dev_dataloader, args, test_dataloader, load_checkpoint)
     del model  # Release the model to free up memory
     
 
