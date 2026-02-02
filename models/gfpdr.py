@@ -102,7 +102,7 @@ class GFPDR(nn.Module):
             self.config = BertConfig.from_pretrained(retriever_backbone_path)
         
         self.tokenizer: BertTokenizer = self.init_tokenizer(retriever_backbone_path)
-        self.qformer, self.doc_prompt_tokens = self.init_Qformer(num_query_tokens, self.config.hidden_size, retriever_backbone_path, cross_attention_freq)
+        self.qformer, self.query_tokens = self.init_Qformer(num_query_tokens, self.config.hidden_size, retriever_backbone_path, cross_attention_freq)
         self.qformer.resize_token_embeddings(len(self.tokenizer))
         state_dict = self.qformer.state_dict()
         for name, param in self.qformer.named_parameters():
@@ -162,7 +162,7 @@ class GFPDR(nn.Module):
             ptr += j
         gnn_embeds = gnn_pad_embeds
         
-        doc_prompt_tokens = self.doc_prompt_tokens.expand(gnn_embeds.shape[0], -1, -1)
+        doc_prompt_tokens = self.query_tokens.expand(gnn_embeds.shape[0], -1, -1)
         doc_prompt_mask = torch.ones(doc_prompt_tokens.shape[:-1], dtype=torch.long).to(gnn_embeds.device)
 
         doc_tokens = self.tokenizer(

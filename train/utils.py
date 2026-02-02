@@ -65,12 +65,12 @@ class DocGraphPairs():
             negative_per_item: 每个查询采样的负样本数
         """
         super().__init__()
-        from transformers import RobertaTokenizer
+        from transformers import BertTokenizer
         self.perturbation_rate = perturbation_rate
         
         self.doc_cache = json.load(open("dataset/doc_cache.json", encoding="utf-8"))
         self.remove_n, self.n_count = 0, 0
-        self.tokenizer: RobertaTokenizer = RobertaTokenizer.from_pretrained("./roberta-base-adapt")
+        self.tokenizer: BertTokenizer = BertTokenizer.from_pretrained("./tokenizer")
         self.max_node_num = max_node_num
         self.dataset = json.load(open(queries_path, encoding="utf-8"))
         self.corpus = corpus
@@ -111,7 +111,7 @@ class DocGraphPairs():
             self.query2dockey.append((query, valid_keys))
         
         print(f"Valid doc_graph_pairs num: {len(self.doc_graph_pairs)}")
-        # json.dump(self.doc_cache, open("mix_query/doc_cache.json", mode="w", encoding="utf-8"), indent=2)
+        # json.dump(self.doc_cache, open("dataset/doc_cache.json", mode="w", encoding="utf-8"), indent=2)
         
     
     def get_sub_queries(self, query_path):
@@ -216,160 +216,7 @@ class DocGraphPairs():
         Args:
             item: a single sample from the dataset
         """
-        question, operations = item["question"], item["rewrite"]
-        query_str = f"{question} {operations}"
-        return query_str
-    
-    
-class DocGraphPairsRobust():
-    def __init__(self, queries_path: str, corpus: Dict, graph_dir: str, max_node_num: int=50) -> None:
-        """
-        Args:
-            queries_path: 数据集路径
-            corpus: 文档语料库
-            negative_per_item: 每个查询采样的负样本数
-        """
-        super().__init__()
-        from transformers import BertTokenizer
-        self.perturbation_rate = 0.4
-
-        self.doc_cache = json.load(open("mix_query/doc_cache.json", encoding="utf-8"))
-        self.remove_n, self.n_count = 0, 0
-        self.tokenizer: BertTokenizer = BertTokenizer.from_pretrained("bert-base-uncased")
-        self.max_node_num = max_node_num
-        self.dataset = json.load(open(queries_path, encoding="utf-8"))
-        self.corpus = corpus
-        self.key2safekey = json.load(open(os.path.join(graph_dir, "key2safe_key.json"), encoding="utf-8"))
-        self.graph_dir = graph_dir
-        exist_key = {}
-        self.doc_graph_pairs = []
-        self.query2dockey = []
-        self.dockey2pairsindex = {}
-
-        self.path_not_exist = []
-        self.graph_extraction_error = []
-        print(f"Loading documents and graph....")
-        for i, item in enumerate(tqdm(self.dataset)):
-            query = self._get_query(item)
-            valid_keys = []
-            pos_key = f"{item['title']}-{item['method']}"
-            negative_keys = [f"{info['title']}-{info['method']}" for info in item["negative"]]
-            if not exist_key.get(pos_key):
-                res = self._insert_pair(pos_key)
-                if res:
-                    exist_key[pos_key] = True
-                    valid_keys.append(pos_key)
-            else:
-                valid_keys.append(pos_key)
-            
-            for neg_key in negative_keys:
-                if not exist_key.get(neg_key):
-                    res = self._insert_pair(neg_key)
-                    if res:
-                        exist_key[neg_key] = True
-                        valid_keys.append(neg_key)
-                else:
-                    valid_keys.append(neg_key)
-            
-            self.query2dockey.append((query, valid_keys))
-        
-        print(f"Valid doc_graph_pairs num: {len(self.doc_graph_pairs)}")
-        # json.dump(self.doc_cache, open("mix_query/doc_cache.json", mode="w", encoding="utf-8"), indent=2)
-        
-    
-    def get_sub_queries(self, query_path):
-        """
-        Given the train/test query file path, return query2dockey subset for these queries.
-        """
-        data = json.load(open(query_path, encoding="utf-8"))
-        result = []
-        for item in data:
-            query = self._get_query(item)
-            for t in self.query2dockey:
-                if query == t[0]:
-                    result.append(t)
-                    break
-        return result
-    
-    
-    def _insert_pair(self, key):
-        if key in self.doc_cache:
-            doc = self.doc_cache[key]
-        else:
-            doc = self._get_doc(key)
-            self.doc_cache[key] = doc
-        graph_info = self._get_graph(key)
-        if doc and graph_info:
-            self.doc_graph_pairs.append((doc, graph_info))
-            self.dockey2pairsindex[key] = len(self.doc_graph_pairs) - 1
-            return True
-        return False
-    
-    def _get_doc(self, key):
-        """
-        Get the document string. Manually concatenated; key is `title-method`.
-        Args:
-            key: concatenation of title and method
-        """
-        doc = self.corpus[key]
-        title, method, summary, steps = doc["title"], doc["method"], doc["summary"], doc["steps"]
-
-        steps_sents = [sent_tokenize(step) for step in steps]
-        steps_sents_tokens = []
-        total_length = 0
-        for sents in steps_sents:
-            sents_tokens = []
-            for sent in sents:
-                tokens = self.tokenizer.encode_plus(sent, padding=False, add_special_tokens=False)
-                total_length += len(tokens.input_ids)
-                sents_tokens.append(tokens)
-            
-            steps_sents_tokens.append(sents_tokens)
-
-                
-        if total_length > 512:
-            # Remove n sentences from each step until total token length < 512
-            steps_sents_tokens, remove_n = iterative_remove_sents(steps_sents_tokens, total_length)
-            self.remove_n += remove_n
-            self.n_count += 1
-            
-            new_steps = []
-            for i, sents in enumerate(steps_sents):
-                sents_tokens = steps_sents_tokens[i]
-                num_sents = len(sents_tokens)
-                new_steps.append(" ".join(steps_sents[i][:num_sents]))
-            doc_str = " ".join(new_steps)
-            return doc_str
-        else:
-            doc_str = " ".join(steps)
-            return doc_str
-        
-        doc_str = " ".join(steps)
-        return doc_str
-    
-    def _get_graph(self, key):
-        safekey = self.key2safekey.get(key, None)
-        graph_file_path = os.path.join(self.graph_dir, f"{safekey}.graph")
-        if not safekey or not os.path.exists(graph_file_path):
-            self.path_not_exist.append(key)
-            return None
-        
-        graph_info = extract_graph_format(graph_file_path, self.max_node_num)
-        if not graph_info:
-            self.graph_extraction_error.append(key)
-            return None
-        
-        graph_info = perturb_graph_by_rate(graph_info, self.perturbation_rate)
-        return graph_info
-
-
-    def _get_query(self, item):
-        """
-        Get the query string.
-        Args:
-            item: a single sample from the dataset
-        """
-        question, operations = item["question"], item["rewrite"]
+        question, operations = item["question"], item["operations"]
         query_str = f"{question} {operations}"
         return query_str
 
